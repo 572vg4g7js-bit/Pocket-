@@ -155,14 +155,14 @@ main{padding:22px 18px}
 .action-row{display:flex;gap:9px;margin-top:13px}
 .action-row button{flex:1}
 .preview-frame{width:100%;height:420px;border:0;background:white;display:block}
-.preview-label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line);font-weight:700;font-size:12px}
+.preview-label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line);background:var(--surface);color:var(--text);font-weight:700;font-size:12px}
 .preview-actions{display:flex;align-items:center;gap:8px}
 .preview-fs-btn{
   border:1px solid var(--line);background:var(--surface2);color:var(--text);
   border-radius:8px;padding:4px 9px;font-size:11px;font-weight:650;
 }
 
-/* Full-screen Live Preview */
+/* Full-screen Live Preview matched to active app theme */
 #preview-panel.is-fullscreen{
   position:fixed;
   inset:0;
@@ -174,18 +174,21 @@ main{padding:22px 18px}
   border:0;
   display:flex !important;
   flex-direction:column;
-  background:var(--surface);
+  background:var(--bg);
 }
 #preview-panel.is-fullscreen .preview-label{
   padding-top:calc(env(safe-area-inset-top, 0px) + 11px);
   padding-left:14px;
   padding-right:14px;
-  background:var(--surface);
+  background:var(--bg);
+  color:var(--text);
+  border-bottom-color:var(--line);
 }
 #preview-panel.is-fullscreen .preview-frame{
   flex:1;
   width:100%;
   height:auto;
+  background:var(--surface);
   padding-bottom:env(safe-area-inset-bottom, 0px);
 }
 
@@ -279,7 +282,7 @@ input[type=text]{width:100%;padding:12px;border:1px solid var(--line);border-rad
       <span>Live preview</span>
       <div class="preview-actions">
         <button id="fullscreen-preview-btn" class="preview-fs-btn" type="button" onclick="toggleFullscreenPreview()">Full screen</button>
-        <button style="border:0;background:transparent;color:var(--muted)" onclick="closePreview()">Close ×</button>
+        <button type="button" style="border:0;background:transparent;color:var(--muted)" onclick="closePreview()">Close ×</button>
       </div>
     </div>
     <iframe id="preview" class="preview-frame" sandbox="allow-scripts"></iframe>
@@ -294,7 +297,7 @@ input[type=text]{width:100%;padding:12px;border:1px solid var(--line);border-rad
     <div class="setting">
       <div><div class="setting-label">App theme</div><div class="setting-desc">The overall Pocket interface</div></div>
       <div class="setting-control">
-        <select id="app-theme" onchange="stageAppTheme(this.value)">
+        <select id="app-theme" onchange="handleAppThemeSelect(this.value)">
           <option value="system">Match device</option><option value="light">Light</option><option value="dark">Dark</option>
           <option value="lavender">Lavender</option><option value="blush">Blush</option><option value="mint">Mint</option>
           <option value="sky">Sky</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option>
@@ -325,6 +328,10 @@ input[type=text]{width:100%;padding:12px;border:1px solid var(--line);border-rad
         <select id="code-theme" onchange="stageCodeTheme(this.value)">
           <option value="material-darker">Midnight</option><option value="dracula">Amethyst</option>
           <option value="solarized">Paper</option><option value="default">Classic</option><option value="duotone-light">Soft light</option>
+          <option value="lavender">Lavender</option><option value="blush">Blush</option><option value="mint">Mint</option>
+          <option value="sky">Sky</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option>
+          <option value="peach">Peach</option><option value="rose">Rose</option><option value="sage">Sage</option>
+          <option value="butter">Butter</option>
         </select>
         <button class="secondary" onclick="openThemePreview('code')">Preview</button>
       </div>
@@ -575,9 +582,29 @@ function persist(syncCloud = true) {
   }
 }
 
-/* BUBBLY SAVE + TOP TOAST */
+/* BUBBLY SAVE + TOP TOAST (DISMISSES ON SCROLL) */
 let saveToastTimer = null;
 let saveToastHideTimer = null;
+
+function hideProjectSavedBubbleToast(immediate = false) {
+  const toast = document.getElementById("save-toast");
+  if (!toast) return;
+  clearTimeout(saveToastTimer);
+  clearTimeout(saveToastHideTimer);
+
+  if (!toast.classList.contains("is-showing") && !toast.classList.contains("is-leaving")) return;
+
+  if (immediate) {
+    toast.classList.remove("is-showing", "is-leaving");
+    return;
+  }
+
+  toast.classList.remove("is-showing");
+  toast.classList.add("is-leaving");
+  saveToastHideTimer = setTimeout(() => {
+    toast.classList.remove("is-leaving");
+  }, 280);
+}
 
 function playBubbleTapAnimation() {
   const btn = document.getElementById("save-btn");
@@ -599,15 +626,14 @@ function showProjectSavedBubbleToast() {
   toast.classList.add("is-showing");
 
   saveToastTimer = setTimeout(() => {
-    toast.classList.remove("is-showing");
-    toast.classList.add("is-leaving");
-    saveToastHideTimer = setTimeout(() => {
-      toast.classList.remove("is-leaving");
-    }, 280);
+    hideProjectSavedBubbleToast(false);
   }, 1750);
 }
 
 window.showView = function (name) {
+  if (name !== "editor") {
+    setFullscreenPreview(false);
+  }
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   document.getElementById(name).classList.add("active");
   document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
@@ -746,6 +772,16 @@ function modeFor(file) {
   return "HTML";
 }
 
+function refreshOpenPreviewIfNeeded() {
+  const panel = document.getElementById("preview-panel");
+  const frame = document.getElementById("preview");
+  if (!panel || !frame) return;
+  const isOpen = panel.classList.contains("is-fullscreen") || panel.style.display === "block";
+  if (isOpen && currentProject) {
+    frame.srcdoc = buildPage(false);
+  }
+}
+
 window.saveCurrent = function (withBubble = false) {
   if (!currentProject) return;
   editor = document.getElementById("code-input");
@@ -756,6 +792,7 @@ window.saveCurrent = function (withBubble = false) {
   if (withBubble) {
     playBubbleTapAnimation();
     showProjectSavedBubbleToast();
+    refreshOpenPreviewIfNeeded();
   }
 };
 
@@ -884,8 +921,8 @@ window.pasteCode = async function () {
 };
 
 /* PREVIEW AND EXPORT */
-function buildPage() {
-  saveCurrent(false);
+function buildPage(shouldSave = true) {
+  if (shouldSave) saveCurrent(false);
   let html = currentProject.files["index.html"] || "<h1>No index.html file</h1>";
   const css = currentProject.files["style.css"] || "", js = currentProject.files["script.js"] || "";
   if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `<style>${css.replace(/<\/style/gi, "<\\/style")}</style></head>`);
@@ -898,6 +935,7 @@ function buildPage() {
 function setFullscreenPreview(active) {
   const panel = document.getElementById("preview-panel");
   const btn = document.getElementById("fullscreen-preview-btn");
+  if (active) panel.style.display = "block";
   panel.classList.toggle("is-fullscreen", active);
   if (btn) btn.textContent = active ? "Exit full screen" : "Full screen";
   document.documentElement.style.overflow = active ? "hidden" : "";
@@ -906,18 +944,33 @@ function setFullscreenPreview(active) {
 
 window.toggleFullscreenPreview = function () {
   const panel = document.getElementById("preview-panel");
-  setFullscreenPreview(!panel.classList.contains("is-fullscreen"));
+  const exiting = panel.classList.contains("is-fullscreen");
+  setFullscreenPreview(!exiting);
+  if (exiting) {
+    panel.style.display = "block";
+    showView("editor");
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
 };
 
 window.showPreview = function () {
-  document.getElementById("preview-panel").style.display = "block";
-  document.getElementById("preview").srcdoc = buildPage();
-  document.getElementById("preview-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  const panel = document.getElementById("preview-panel");
+  panel.style.display = "block";
+  document.getElementById("preview").srcdoc = buildPage(true);
+  if (!panel.classList.contains("is-fullscreen")) {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 };
 
 window.closePreview = function () {
-  setFullscreenPreview(false);
-  document.getElementById("preview-panel").style.display = "none";
+  const panel = document.getElementById("preview-panel");
+  if (panel.classList.contains("is-fullscreen")) {
+    setFullscreenPreview(false);
+    panel.style.display = "block";
+    showView("editor");
+    return;
+  }
+  panel.style.display = "none";
 };
 
 window.exportAll = function () {
@@ -936,6 +989,12 @@ window.exportAll = function () {
 
 /* APP THEMES */
 window.stageAppTheme = function (theme) { previewValue = theme; };
+window.handleAppThemeSelect = function (theme) {
+  previewValue = theme;
+  if (theme === "system") {
+    setAppTheme("system");
+  }
+};
 function setAppTheme(theme) { localStorage.setItem("pocket_app_theme", theme); applyAppTheme(); }
 function isDarkTheme() {
   const theme = localStorage.getItem("pocket_app_theme") || "system";
@@ -950,13 +1009,29 @@ function applyAppTheme() {
   setSnowColor(localStorage.getItem("pocket_snow_color") || "auto");
 }
 
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if ((localStorage.getItem("pocket_app_theme") || "system") === "system") {
+    applyAppTheme();
+  }
+});
+
 /* CODE THEMES */
 const codePalettes = {
   "material-darker": { bg: "#212121", fg: "#eeffff", tag: "#ff8290", attr: "#d4a5ff", str: "#c9f58a", comment: "#8d929c" },
   dracula: { bg: "#282a36", fg: "#f8f8f2", tag: "#ff79c6", attr: "#50fa7b", str: "#f1fa8c", comment: "#8d96b8" },
   solarized: { bg: "#fdf6e3", fg: "#657b83", tag: "#268bd2", attr: "#b58900", str: "#859900", comment: "#93a1a1" },
   default: { bg: "#ffffff", fg: "#333333", tag: "#008000", attr: "#0000cc", str: "#a11", comment: "#998" },
-  "duotone-light": { bg: "#faf8f5", fg: "#2d2b36", tag: "#b03a48", attr: "#a05a00", str: "#4c7a34", comment: "#99918b" }
+  "duotone-light": { bg: "#faf8f5", fg: "#2d2b36", tag: "#b03a48", attr: "#a05a00", str: "#4c7a34", comment: "#99918b" },
+  lavender: { bg: "#241f36", fg: "#f4f0ff", tag: "#c6b2ff", attr: "#9be7d8", str: "#ffd3e8", comment: "#8f86ab" },
+  blush: { bg: "#312329", fg: "#fff3f7", tag: "#ff9ebb", attr: "#ffd08a", str: "#b7f0d4", comment: "#a3838e" },
+  mint: { bg: "#1c2d25", fg: "#ebfbf2", tag: "#7ee0ad", attr: "#9fd8ff", str: "#ffe299", comment: "#769686" },
+  sky: { bg: "#1b2836", fg: "#eef6ff", tag: "#82c2ff", attr: "#b9f0b8", str: "#ffd19e", comment: "#7892ad" },
+  graphite: { bg: "#191b20", fg: "#e9ebf0", tag: "#a2b5d6", attr: "#e2b887", str: "#a7d7b8", comment: "#7b8291" },
+  ocean: { bg: "#17272e", fg: "#ecf9fd", tag: "#6ad1e8", attr: "#ffd18c", str: "#a5f0c5", comment: "#6f929e" },
+  peach: { bg: "#33241e", fg: "#fff5ef", tag: "#ffaa85", attr: "#9ce0d2", str: "#ffe099", comment: "#a68679" },
+  rose: { bg: "#32202b", fg: "#fff1f8", tag: "#f59bc7", attr: "#9ce3c8", str: "#ffd494", comment: "#a37e95" },
+  sage: { bg: "#232a1e", fg: "#f4f8ef", tag: "#a9c983", attr: "#9fd3d6", str: "#f7dc94", comment: "#828f78" },
+  butter: { bg: "#2e291b", fg: "#fffbe8", tag: "#e8c86b", attr: "#98dcd0", str: "#ffb3b3", comment: "#9e9370" }
 };
 window.stageCodeTheme = function (theme) { previewValue = theme; };
 function setCodeTheme(theme) {
@@ -996,7 +1071,11 @@ const appThemeNames = {
   sky: "Sky", graphite: "Graphite", ocean: "Ocean", peach: "Peach", rose: "Rose", sage: "Sage",
   butter: "Butter", periwinkle: "Periwinkle", cocoa: "Cocoa"
 };
-const codeThemeNames = { "material-darker": "Midnight", dracula: "Amethyst", solarized: "Paper", default: "Classic", "duotone-light": "Soft light" };
+const codeThemeNames = {
+  "material-darker": "Midnight", dracula: "Amethyst", solarized: "Paper", default: "Classic", "duotone-light": "Soft light",
+  lavender: "Lavender", blush: "Blush", mint: "Mint", sky: "Sky", graphite: "Graphite",
+  ocean: "Ocean", peach: "Peach", rose: "Rose", sage: "Sage", butter: "Butter"
+};
 
 window.openThemePreview = function (kind) {
   previewKind = kind;
@@ -1007,7 +1086,7 @@ window.openThemePreview = function (kind) {
   if (kind === "app") {
     previewValue = document.getElementById("app-theme").value;
     const p = appPalettes[previewValue] || appPalettes.light;
-    title.textContent = appThemeNames[previewValue] + " app theme";
+    title.textContent = (appThemeNames[previewValue] || previewValue) + " app theme";
     caption.textContent = "Preview the Pocket interface before applying it.";
     swatch.style.background = p[0]; swatch.style.color = p[2];
     swatch.innerHTML = `<div style="background:${p[1]};border:1px solid ${p[0]};border-radius:11px;padding:14px;color:${p[2]}"><div style="font-size:19px;font-weight:750">pocket<span style="color:${p[3]}">.</span></div><div style="font-size:12px;margin:12px 0;opacity:.65">Your workspace</div><div style="background:${p[3]};color:white;border-radius:8px;padding:9px 11px;display:inline-block;font-size:11px">+ New project</div><div style="display:flex;gap:8px;margin-top:12px"><div style="height:38px;flex:1;background:${p[0]};border-radius:8px"></div><div style="height:38px;flex:1;background:${p[0]};border-radius:8px"></div></div></div>`;
@@ -1015,7 +1094,7 @@ window.openThemePreview = function (kind) {
   } else {
     previewValue = document.getElementById("code-theme").value;
     const p = codePalettes[previewValue] || codePalettes.default;
-    title.textContent = codeThemeNames[previewValue] + " editor";
+    title.textContent = (codeThemeNames[previewValue] || previewValue) + " editor";
     caption.textContent = "Preview the editor colors before applying them.";
     swatch.style.background = p.bg; swatch.style.color = p.fg;
     swatch.innerHTML = `<pre><span style="color:${p.comment}">&lt;!-- A small example --&gt;</span>\n<span style="color:${p.tag}">&lt;h1</span> <span style="color:${p.attr}">class</span>=<span style="color:${p.str}">"hello"</span><span style="color:${p.tag}">&gt;</span>\n  Hello, Pocket.\n<span style="color:${p.tag}">&lt;/h1&gt;</span></pre>`;
@@ -1113,6 +1192,10 @@ window.setVolume = function (value) { if (master) master.gain.value = Number(val
 function initialize() {
   editor = document.getElementById("code-input");
   editor.addEventListener("input", handleEditorInput);
+  editor.addEventListener("scroll", () => hideProjectSavedBubbleToast(true), { passive: true });
+  window.addEventListener("scroll", () => hideProjectSavedBubbleToast(true), { passive: true });
+  document.addEventListener("scroll", () => hideProjectSavedBubbleToast(true), { passive: true, capture: true });
+
   ["click", "keyup", "select", "touchend", "focus", "selectionchange"].forEach(event => {
     if (event === "selectionchange") document.addEventListener(event, updateCursor);
     else editor.addEventListener(event, updateCursor);
